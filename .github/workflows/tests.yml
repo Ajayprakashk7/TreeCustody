@@ -28,3 +28,10 @@ jobs:
           python3 --version
           python3 -m unittest discover -s tests -v
           sh examples/demo.sh
+      - name: Build and smoke-test installed wheel
+        run: |
+          python -m pip wheel --no-deps . -w "$RUNNER_TEMP/treecustody-dist"
+          python -m venv "$RUNNER_TEMP/treecustody-venv"
+          "$RUNNER_TEMP/treecustody-venv/bin/python" -m pip install --no-index --no-deps "$RUNNER_TEMP/treecustody-dist/"*.whl
+          "$RUNNER_TEMP/treecustody-venv/bin/python" -m pip check
+          "$RUNNER_TEMP/treecustody-venv/bin/python" examples/installed-smoke.py "$RUNNER_TEMP/treecustody-venv/bin/treecustody"

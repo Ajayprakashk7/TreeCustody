@@ -10,6 +10,8 @@ import subprocess
 import sys
 import time
 
+from . import __version__
+
 MAX_FILES = 10000
 MAX_BYTES = 256 * 1024 * 1024
 MAX_FILE = 64 * 1024 * 1024
@@ -449,6 +451,7 @@ def compare(args):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"TreeCustody {__version__}")
     sub=parser.add_subparsers(dest="command",required=True)
     snap=sub.add_parser("snapshot")
     for arg in ("repo","expect-root","expect-branch"):

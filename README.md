@@ -4,34 +4,93 @@
 
 A zero-dependency, local Git receipt utility that captures explicit checkout identity, staged index records, and raw working-file byte hashes before and after a coding session. Unlike a branch name or a clean/dirty indicator, a receipt can distinguish separate worktrees sharing a Git common directory and two different edits with the same HEAD and dirty status.
 
-TreeCustody is a diagnostic, not a sandbox, signature, or permission gate. It never changes a checkout. No credentials, AI API, cloud service, or install required.
+TreeCustody is a diagnostic, not a sandbox, signature, or permission gate. It never changes a checkout. No credentials, AI API, or cloud service required. Run directly from source without installation, or install the packaged CLI.
 
-## Quick start
+## Install and quick start
 
-Targets trusted local Git 2.35+ and Python 3.11+ on Unix-like systems with directory descriptors and no-follow support; minimum-version compatibility is not yet qualified. The revised 23-test suite and demo passed on macOS arm64 (Git 2.50.0 / Python 3.14.3) and Linux x86_64 (Git 2.56.1 / Python 3.12.16). Windows is not supported. Run from this source directory.
+Requires trusted local Git 2.35+ and Python 3.11+ on Unix-like systems with directory descriptors and no-follow support. Windows is not supported. The minimum Git/Python combinations are targeted, not exhaustively qualified. See [test status](#status) for tested environments.
+
+### Option A: install a local release wheel (recommended)
+
+Download the wheel from an official GitHub release, or build it from the exact source revision (below). For a completely isolated install, use a virtual environment **outside** the monitored checkout. Do not install using a bare package name from an arbitrary package index; this project does not publish packages to PyPI.
+
+```sh
+python3 -m venv /absolute/path/outside/checkout/treecustody-env
+. /absolute/path/outside/checkout/treecustody-env/bin/activate
+python -m pip install --no-index --no-deps /absolute/path/to/treecustody-0.3.0-py3-none-any.whl
+python -m pip check
+treecustody --version
+treecustody --help
+```
+
+### Option B: run directly from source
 
 ```sh
 python3 -B -m treecustody --help
 sh examples/demo.sh
 ```
 
-Example with an existing **trusted** checkout (the two receipt files must be outside that checkout):
+### Build release artifacts
+
+Use a trusted checkout of this project's source. A compatible UV 0.9 installation (0.9.18 was tested) contains the build backend, so the following build can run offline. The resulting wheel has **no runtime dependencies**. Building through another standard PEP 517 frontend may acquire the declared build-only backend dependency.
 
 ```sh
-REPO=/absolute/path/to/checkout
-umask 077
-RECEIPTS=$(mktemp -d) # Keep receipts private and outside your checkout.
-python3 -B -m treecustody snapshot --repo "$REPO" --expect-root "$REPO" \
-  --expect-branch refs/heads/main > "$RECEIPTS/before.json"
-# Perform intended work only after a successful snapshot, then:
-python3 -B -m treecustody snapshot --repo "$REPO" --expect-root "$REPO" \
-  --expect-branch refs/heads/main > "$RECEIPTS/after.json"
-python3 -B -m treecustody compare "$RECEIPTS/before.json" "$RECEIPTS/after.json"
+uv build --offline
+# dist/treecustody-0.3.0.tar.gz (source distribution)
+# dist/treecustody-0.3.0-py3-none-any.whl (installable wheel)
 ```
 
-If your shell exports any GIT_* variables (including GIT_PAGER), use a clean shell without them. Use Python's -B flag as shown to avoid creating bytecode caches if this source directory happens to be inside the checkout.
+The build constructs the wheel from the source distribution. To build via pip instead, use `python -m pip wheel --no-deps . -w dist` (may require network access to obtain the build backend). No installer action here publishes anything.
 
-Use the *expected* checkout and branch from your task contract, not a branch inferred from the observed checkout. Optionally specify `--expect-head FULL_SHA` for exact initial commit. Use different expected HEAD values for an intentional commit transition. If a snapshot exits nonzero, never treat its output as a valid receipt. For a deliberate detached worktree use `--expect-branch DETACHED --expect-head FULL_SHA`; the expected full commit is mandatory in this mode.
+### Manual snapshots
+
+The example uses values from your task contract, not values inferred from the observed checkout. Supply an absolute root, full expected ref and exact expected commit; use different expected commit values only for an intentionally authorized transition. Keep receipt files outside the checkout, private, and clean them up after reviewing the comparison.
+
+```sh
+REPO=/absolute/path/to/expected/checkout
+REF=refs/heads/main
+HEAD_EXPECTED=replace-with-exact-full-commit
+# From a directory outside the checkout, with a temporary location
+# that is also outside the checkout:
+(
+  umask 077
+  RECEIPTS=$(mktemp -d) || exit 2
+  trap 'rm -f "$RECEIPTS/before.json" "$RECEIPTS/after.json"; rmdir "$RECEIPTS"' EXIT
+  trap 'exit 2' HUP INT TERM
+  treecustody snapshot --repo "$REPO" --expect-root "$REPO" \
+    --expect-branch "$REF" --expect-head "$HEAD_EXPECTED" > "$RECEIPTS/before.json" || exit 2
+  # Insert approved work here; stop if it fails.
+  treecustody snapshot --repo "$REPO" --expect-root "$REPO" \
+    --expect-branch "$REF" --expect-head "$HEAD_EXPECTED" > "$RECEIPTS/after.json" || exit 2
+  treecustody compare "$RECEIPTS/before.json" "$RECEIPTS/after.json"
+)
+```
+
+If the path, branch or HEAD contract is wrong, don't run the work. For a deliberate detached worktree use `--expect-branch DETACHED --expect-head FULL_SHA`; the exact commit is mandatory. If your shell exports any GIT_* variables (including GIT_PAGER), use a clean shell without them. For source use, the Python `-B` flag avoids creating bytecode caches inside a checkout.
+
+### Agent integration: fail-closed pre/post workflow
+
+Use [examples/agent-session.sh](examples/agent-session.sh) from this repository or its source distribution. The installed `treecustody` executable must be trusted and outside both the expected and observed checkout, as must the temporary receipt directory.
+
+Run this **from the actual working directory** of the coding agent. The recipe checks this observed root against the task's independently specified expected root. It does not change to a different checkout as a shortcut. For example, after setting the exact expected commit from the task:
+
+```sh
+# In the agent's actual intended worktree, at repository root:
+TREECUSTODY=/absolute/path/outside/checkout/treecustody-env/bin/treecustody \
+  sh /path/to/TreeCustody/examples/agent-session.sh \
+  /absolute/path/to/expected/checkout refs/heads/feature FULL_EXPECTED_SHA -- \
+  your-agent-command --your-arguments
+```
+
+This runs a trusted **no-commit** work command only after a successful snapshot. It checks the exact same root, ref and HEAD afterward, compares receipts and removes them on normal exit. It does not infer an expected ref/HEAD from observed state. Stdout is the comparison JSON (empty if pre/postflight fails); command logs go to stderr. The work command retains its original umask. The wrapper exit contract is:
+
+| Code | Agent-session recipe |
+|---:|---|
+| 0 | Work command succeeded; before and after receipts match |
+| 1 | Work command succeeded; receipts differ; review changes before accepting |
+| 2 | Invalid arguments, preflight blocked, work command failed, postflight or comparison incomplete |
+
+A failure after work starts does **not** undo the command or certify it. Stop and inspect the actual checkout. A return of 1 is evidence of changes, not permission or policy approval; review the content/path/identity differences separately. This is a read-only observer, not an enforcement boundary or atomic transaction. The recipe is intentionally unsuitable for commands that make commits/switch branches, concurrent writers, untrusted executables, or tasks needing automatic rollback. Use manual snapshots with independently specified expected commits for authorized commit transitions.
 
 ### Exit codes
 
@@ -56,4 +115,7 @@ See [SECURITY.md](SECURITY.md) before sharing receipts. See [CONTRIBUTING.md](CO
 
 ## Status
 
-v0.2.1 is an early open-source release. No popularity, uniqueness or production-readiness claim. Licensed under [MIT](LICENSE). See [DESIGN.md](DESIGN.md) for related projects and the narrower scope.
+v0.3.0 is the installable CLI and custody-session release candidate. Its scope remains a local diagnostic, not a sandbox.
+
+- Current candidate: source tests, wheel build, isolated wheel installation and installed integration smoke verified on macOS arm64, Git 2.50.0, Python 3.14.3.
+- The earlier 0.2.0 source/demo was also verified on Linux x86_64 (Git 2.56.1/Python 3.12.16); the 0.3.0 Linux matrix is prepared but not yet verified. Windows is unsupported. No popularity, uniqueness or production-readiness claim. Licensed under [MIT](LICENSE). See [DESIGN.md](DESIGN.md) for related projects and the narrower scope.

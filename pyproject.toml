@@ -1,0 +1,37 @@
+[build-system]
+requires = ["uv_build>=0.9.18,<0.10"]
+build-backend = "uv_build"
+
+[project]
+name = "treecustody"
+version = "0.3.0"
+description = "Read-only local Git checkout identity and byte receipts"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md"]
+dependencies = []
+keywords = ["git", "worktree", "coding-agents", "developer-tools", "receipt"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Version Control :: Git",
+]
+
+[project.urls]
+Repository = "https://github.com/Ajayprakashk7/TreeCustody"
+Issues = "https://github.com/Ajayprakashk7/TreeCustody/issues"
+
+[project.scripts]
+treecustody = "treecustody.__main__:main"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "treecustody"
+source-include = ["examples/**", "tests/**", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", "DESIGN.md"]

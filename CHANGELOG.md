@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Package as an installable standard Python CLI with a wheel and source distribution, no runtime dependencies, and a version command.
+- Add a fail-closed, explicit task-contract integration recipe for trusted no-commit work.
+- Verify an installed wheel from outside the source checkout; exercise pre/post checks, comparison and receipt cleanup in synthetic worktrees.
+
 ## 0.2.1
 
 - Reject nonexistent, malformed and non-commit HEAD objects, including damaged detached HEADs.
