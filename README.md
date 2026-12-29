@@ -46,14 +46,14 @@ Both commands emit compact JSON. Compare requires stable regular-file receipts (
 ## Scope
 
 - Captures staged regular-file mode/object ID and raw bytes for tracked and Git-reported nonignored untracked regular files. A missing tracked file is represented explicitly.
-- Reads index inventory (including a strict, fail-closed parse of Git's diagnostic `ls-files --debug -z` output), registered checkout and HEAD through allowlisted Git queries; checks identity and inventory again. Rehashes byte content and compares file metadata in a second bounded pass. Uses directory-descriptor no-follow file reads to reduce path escape risk.
-- Rejects unexpected detached or unborn HEAD, arbitrary subdirectory roots, conflicts, intent-to-add, sparse or hidden index flags, submodules, symlinks, hardlinks, embedded repositories, special files, and resource-limit breaches. A conservative metadata walk also rejects unsafe entries in ignored directories; ignored regular-file bytes aren't hashed.
+- Reads index inventory (including a strict, fail-closed parse of Git's diagnostic `ls-files --debug -z` output), registered checkout and HEAD through allowlisted Git queries; checks identity and inventory again. Rehashes byte content and compares file metadata in a second bounded pass. A case-only spelling change that Git does not report is not recorded as a rename. Uses directory-descriptor no-follow file reads to reduce path escape risk.
+- Rejects unexpected detached, unborn or invalid/noncommit HEAD, aliases of distinct Git names onto the same physical file, arbitrary subdirectory roots, conflicts, intent-to-add, sparse or hidden index flags, submodules, symlinks, hardlinks, embedded repositories, special files, and resource-limit breaches. A conservative metadata walk also rejects unsafe entries in ignored directories; ignored regular-file bytes aren't hashed.
 - Limits: 10,000 receipt paths, 40,000 directory entries, 64 levels, 64 MiB per file, 256 MiB aggregate bytes per pass, 30 seconds of cooperative scan time including Git subprocesses, 16 MiB input and output receipt limit, 16 MiB per Git output stream. Blocking filesystem operations cannot always be interrupted by the cooperative deadline.
 - Exact files and directories are not protected against concurrent changes; a two-pass read is **not atomic**. Transient or reverted changes between observations may escape detection. No guarantee that a snapshot describes a single instant.
-- Does not capture ignored content, Git commit contents, remotes, hooks, config content, reflogs, other checkout files, extended attributes, ownership or full permissions. No repository mutation, enforcement, network validation, or automatic remediation.
+- Checks that HEAD resolves directly to a parseable commit (without replacement refs), not the entire object graph. Does not capture ignored content, Git commit contents, remotes, hooks, config content, reflogs, other checkout files, extended attributes, ownership or full permissions. No repository mutation, enforcement, network validation, or automatic remediation.
 
 See [SECURITY.md](SECURITY.md) before sharing receipts. See [CONTRIBUTING.md](CONTRIBUTING.md) for reproducible tests and contribution scope.
 
 ## Status
 
-v0.2.0 is an early open-source release. No popularity, uniqueness or production-readiness claim. Licensed under [MIT](LICENSE). See [DESIGN.md](DESIGN.md) for related projects and the narrower scope.
+v0.2.1 is an early open-source release. No popularity, uniqueness or production-readiness claim. Licensed under [MIT](LICENSE). See [DESIGN.md](DESIGN.md) for related projects and the narrower scope.

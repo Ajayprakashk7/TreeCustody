@@ -86,6 +86,53 @@ class Cases(unittest.TestCase):
         self.git("init", "-qb", "main", str(nope))
         self.assertEqual(self.snap(repo=nope, expected=nope)[0], 2)
 
+    def test_missing_or_noncommit_head_cannot_be_complete(self):
+        ref = self.r / ".git/refs/heads/main"
+        original = ref.read_bytes()
+        blob = self.git("rev-parse", "HEAD:a")
+        malformed = subprocess.run(
+            ["git", "-C", str(self.r), "hash-object", "--literally", "-t", "commit", "-w", "--stdin"],
+            input=b"not a commit payload", capture_output=True, check=True, env=ENV).stdout.strip()
+        for raw in (b"0" * 40, b"1" * 40, blob, malformed):
+            with self.subTest(raw=raw):
+                ref.write_bytes(raw + b"\n")
+                self.assertEqual(self.snap()[0], 2)
+        ref.write_bytes(original)
+        self.assertEqual(self.snap()[0], 0)
+
+    def test_distinct_index_paths_cannot_share_inode(self):
+        # On case-insensitive filesystems a cross-platform index may contain
+        # names that resolve to the same physical working file.
+        if not (self.r / "A").exists():
+            self.skipTest("fixture requires case-insensitive filesystem")
+        oid = self.git("rev-parse", "HEAD:a").decode()
+        subprocess.run(["git", "-C", str(self.r), "update-index", "--index-info"],
+                       input=f"100644 {oid} 0\tA\n".encode(), env=ENV, check=True)
+        code, obj, err = self.snap("--show-paths")
+        self.assertEqual(code, 2, (obj, err))
+        self.assertEqual(obj["error"], "aliased-working-path")
+
+    def test_distinct_physical_files_have_distinct_receipts(self):
+        # Identical bytes are fine if the physical files are distinct.
+        (self.r / "b").write_bytes(b"a")
+        code, obj, err = self.snap("--show-paths")
+        self.assertEqual(code, 0, (obj, err))
+        self.assertEqual(len(obj["entries"]), 2)
+
+    def test_zero_head_receipt_is_invalid(self):
+        a, b = self.base / "a.json", self.base / "b.json"
+        obj = self.capture(a)
+        obj["identity"]["head"] = "0" * 40
+        b.write_text(json.dumps(obj))
+        self.assertEqual(self.cli("compare", a, b)[0], 2)
+
+    def test_zero_index_oid_receipt_is_invalid(self):
+        a, b = self.base / "a.json", self.base / "b.json"
+        obj = self.capture(a)
+        obj["entries"][0]["index"]["oid"] = "0" * 40
+        b.write_text(json.dumps(obj))
+        self.assertEqual(self.cli("compare", a, b)[0], 2)
+
     def test_environment(self):
         env = dict(ENV, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.foo", GIT_CONFIG_VALUE_0="SENSITIVE")
         code, obj, err = self.snap(env=env)
@@ -278,6 +325,13 @@ class Cases(unittest.TestCase):
         a = self.base / "detached.json"
         a.write_text(json.dumps(obj))
         self.assertEqual(self.cli("compare", a, a)[0], 0)
+
+    def test_detached_missing_commit_is_not_complete(self):
+        self.git("checkout", "--detach", "-q")
+        missing = "1" * 40
+        (self.r / ".git/HEAD").write_text(missing + "\n")
+        code, obj, err = self.snap("--expect-branch", "DETACHED", "--expect-head", missing)
+        self.assertEqual(code, 2, (obj, err))
 
     def test_sha256_repository(self):
         sha = self.base / "sha256"

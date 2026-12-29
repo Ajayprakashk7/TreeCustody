@@ -35,6 +35,11 @@ def hexid(value, length=64):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{%d}" % length, value) is not None
 
 
+def object_id(value, length):
+    """An actual Git object ID cannot be the reserved null OID."""
+    return hexid(value, length) and value != "0" * length
+
+
 def unique(pairs):
     obj = {}
     for k, v in pairs:
@@ -84,7 +89,7 @@ class Scanner:
         # Only call this method with fixed literal arguments, never user commands.
         # Drain both pipes concurrently and enforce caps before buffering.
         # The child must be reaped on all exceptions, including timeout.
-        with subprocess.Popen(["git", "-C", self.root, "-c", "core.fsmonitor=false",
+        with subprocess.Popen(["git", "--no-replace-objects", "-C", self.root, "-c", "core.fsmonitor=false",
                                "-c", "core.untrackedCache=false", *args], env=self.env,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE) as p:
@@ -130,7 +135,12 @@ class Scanner:
         raw_ref, ref_code = self.git("symbolic-ref", "-q", "HEAD", allowed=(0,1))
         require(ref_code == 0 or not raw_ref, "malformed-head")
         ref = self.line(raw_ref).decode("utf-8", "surrogateescape") if ref_code == 0 else "DETACHED"
-        require(valid_branch(ref) and hexid(head, 40 if fmt=="sha1" else 64), "invalid-head")
+        require(valid_branch(ref) and object_id(head, 40 if fmt=="sha1" else 64), "invalid-head")
+        # rev-parse --verify HEAD alone can return a nonexistent object or
+        # a blob when a ref is damaged. Require a parseable, direct commit
+        # (not a peeled tag), ignoring replacement refs. This is not fsck.
+        commit = self.line(self.git("rev-parse", "--verify", "HEAD^{commit}")[0]).decode("ascii")
+        require(commit == head, "head-not-direct-commit")
         require(ref != "DETACHED" or self.args.expect_branch == "DETACHED", "unexpected-detached-head")
         root, directory, common = map(os.path.realpath, (root,directory,common))
         # A subdirectory is not accepted, even when Git discovers its root.
@@ -170,7 +180,7 @@ class Scanner:
             mode, oid = data[:2]
             require(mode in (b"100644", b"100755"), "unsupported-index-mode")
             oid = oid.decode("ascii")
-            require(hexid(oid,40 if fmt=="sha1" else 64), "invalid-index-oid")
+            require(object_id(oid,40 if fmt=="sha1" else 64), "invalid-index-oid")
             staged[path] = {"mode": mode.decode(), "oid": oid, "stage": 0}
         seen = set()
         for item in records(flags):
@@ -308,8 +318,16 @@ class Scanner:
             staged = self.inventory(identity["object_format"])
             entries = []
             marks = {}
+            physical_paths = set()
             for path, index in sorted(staged.items()):
                 working, mark = self.read_path(path, index is not None)
+                if mark is not None:
+                    # Distinct Git paths can resolve to the same inode on
+                    # a case-insensitive/normalizing filesystem even when
+                    # st_nlink == 1. Refuse the ambiguous receipt.
+                    physical_id = mark[:2]
+                    require(physical_id not in physical_paths, "aliased-working-path")
+                    physical_paths.add(physical_id)
                 marks[path] = mark
                 row = {"path_id": path_id(path), "index": index, "working": working}
                 if self.args.show_paths:
@@ -380,7 +398,7 @@ def receipt(path):
     keys(identity, ("root","git_dir","common_dir","branch","head","object_format"))
     require(identity["object_format"] in ("sha1","sha256") and valid_branch(identity["branch"]))
     length=40 if identity["object_format"]=="sha1" else 64
-    require(hexid(identity["head"],length) and all(hexid(identity[k]) for k in ("root","git_dir","common_dir")))
+    require(object_id(identity["head"],length) and all(hexid(identity[k]) for k in ("root","git_dir","common_dir")))
     require(isinstance(obj["entries"],list) and len(obj["entries"])<=MAX_FILES)
     entries={}
     represented_bytes = 0
@@ -395,7 +413,7 @@ def receipt(path):
         require(index is not None or work is not None)
         if index is not None:
             keys(index, ("mode","oid","stage"))
-            require(index["mode"] in ("100644","100755") and hexid(index["oid"],length)
+            require(index["mode"] in ("100644","100755") and object_id(index["oid"],length)
                     and type(index["stage"]) is int and index["stage"]==0)
         if work is not None:
             keys(work, ("sha256","size","executable"))
