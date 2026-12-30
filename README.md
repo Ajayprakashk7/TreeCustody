@@ -12,7 +12,7 @@ Requires trusted local Git 2.35+ and Python 3.11+ on Unix-like systems with dire
 
 ### Option A: install a local release wheel (recommended)
 
-Download the wheel from an official GitHub release, or build it from the exact source revision (below). For a completely isolated install, use a virtual environment **outside** the monitored checkout. Do not install using a bare package name from an arbitrary package index; this project does not publish packages to PyPI.
+Download the wheel and `SHA256SUMS.txt` from the [official v0.3.0 release](https://github.com/Ajayprakashk7/TreeCustody/releases/tag/v0.3.0), or build it from the exact source revision (below). In the download directory, run `shasum -a 256 -c SHA256SUMS.txt` (macOS, or Linux `sha256sum -c SHA256SUMS.txt`); download both listed artifacts if checking the whole manifest and stop on any mismatch. Checksums detect mismatched bytes but are not independent publisher signatures. For a completely isolated install, use a virtual environment **outside** the monitored checkout. Do not install using a bare package name from an arbitrary package index; this project does not publish packages to PyPI.
 
 ```sh
 python3 -m venv /absolute/path/outside/checkout/treecustody-env
@@ -29,6 +29,8 @@ treecustody --help
 python3 -B -m treecustody --help
 sh examples/demo.sh
 ```
+
+The demo creates only temporary synthetic checkouts and exercises four distinct outcomes: unchanged (0), changed file bytes (1), different checkout sharing the starting commit (1), and a wrong commit on the correct root and branch (1). The demo itself exits 0 if all four outcomes occurred; it discards `GIT_PAGER` for noninteractive output and refuses any other inherited `GIT_*` settings before creating a fixture.
 
 ### Build release artifacts
 
@@ -115,7 +117,7 @@ See [SECURITY.md](SECURITY.md) before sharing receipts. See [CONTRIBUTING.md](CO
 
 ## Status
 
-v0.3.0 is the installable CLI and custody-session release candidate. Its scope remains a local diagnostic, not a sandbox.
+v0.3.0 is the installable CLI and custody-session release. Its scope remains a local diagnostic, not a sandbox.
 
-- Current candidate: source tests, wheel build, isolated wheel installation and installed integration smoke verified on macOS arm64, Git 2.50.0, Python 3.14.3.
-- The earlier 0.2.0 source/demo was also verified on Linux x86_64 (Git 2.56.1/Python 3.12.16); the 0.3.0 Linux matrix is prepared but not yet verified. Windows is unsupported. No popularity, uniqueness or production-readiness claim. Licensed under [MIT](LICENSE). See [DESIGN.md](DESIGN.md) for related projects and the narrower scope.
+- Release v0.3.0: source tests, wheel build, isolated wheel installation and installed integration smoke verified on macOS arm64, Git 2.50.0, Python 3.14.3. The [public test matrix for the release commit](https://github.com/Ajayprakashk7/TreeCustody/actions/runs/52593693783) passed on Ubuntu and macOS with Python 3.11 and 3.14, including installed-wheel smoke tests. These results apply to that exact release; check the current branch CI for later revisions.
+- Earlier 0.2.0 source/demo was also verified on Linux x86_64 (Git 2.56.1/Python 3.12.16). Windows is unsupported. No popularity, uniqueness or production-readiness claim. Licensed under [MIT](LICENSE). See [DESIGN.md](DESIGN.md) for related projects and the narrower scope.

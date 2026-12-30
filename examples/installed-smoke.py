@@ -46,5 +46,11 @@ with tempfile.TemporaryDirectory() as tmp:
     wrong = subprocess.run(command + ["touch", str(marker)], cwd=other, env=env,
                            capture_output=True, text=True)
     assert wrong.returncode == 2 and not marker.exists(), wrong
+    # Same root and branch, but the independently pinned starting HEAD is
+    # no longer current. Ensure the installed recipe does not run the work.
+    git("commit", "-qam", "new revision")
+    drift = subprocess.run(command + ["touch", str(marker)], cwd=repo, env=env,
+                           capture_output=True, text=True)
+    assert drift.returncode == 2 and not marker.exists(), drift
     assert not list(private_base.iterdir()), "receipt directory not cleaned"
-    print("Installed CLI + agent-session smoke PASS (unchanged, changed, blocked wrong worktree, cleanup).")
+    print("Installed CLI + agent-session smoke PASS (unchanged, changed, blocked wrong worktree, blocked wrong HEAD, cleanup).")
