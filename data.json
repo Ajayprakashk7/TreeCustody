@@ -1,0 +1,52 @@
+{
+  "repo": "TreeCustody",
+  "owner": "Ajayprakashk7",
+  "snapshot": "2026-12-30T07:53:54.257286+00:00",
+  "description": "Offline Git checkout integrity receipts for agent and developer workflows",
+  "stars": 0,
+  "forks": 0,
+  "branch": "main",
+  "pushed_at": "2026-12-29T19:11:55Z",
+  "release": "v0.3.0",
+  "release_date": "2026-12-29T19:11:55Z",
+  "commit": "f31b5c05f376920e7dde3b8b6ee614795e1692e7",
+  "cases": [
+    {
+      "label": "Same checkout, same content",
+      "exit": 0,
+      "verdict": "Receipts match",
+      "subtitle": "before.json → same.json",
+      "rows": [
+        "Identity changes  none",
+        "Path changes  none",
+        "Status  unchanged"
+      ],
+      "command": "treecustody compare before.json same.json"
+    },
+    {
+      "label": "Same HEAD, changed content",
+      "exit": 1,
+      "verdict": "Receipts differ",
+      "subtitle": "before.json → after.json",
+      "rows": [
+        "Identity changes  none",
+        "Changed path ID  one",
+        "Reason  content",
+        "Status  changed"
+      ],
+      "command": "treecustody compare before.json after.json"
+    },
+    {
+      "label": "Different worktree",
+      "exit": 1,
+      "verdict": "Preflight mismatch",
+      "subtitle": "alternate vs expected checkout",
+      "rows": [
+        "Mismatch  root",
+        "Mismatch  branch",
+        "Status  mismatch"
+      ],
+      "command": "treecustody snapshot --repo /alternate --expect-root /expected --expect-branch refs/heads/main --expect-head FULL_EXPECTED_SHA"
+    }
+  ]
+}
