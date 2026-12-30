@@ -10,6 +10,9 @@ function selectCase(index){
   get("result").dataset.exit=String(item.exit);
   set("exit","exit "+item.exit);set("verdict",item.verdict);set("subtitle",item.subtitle);
   const list=get("rows");list.replaceChildren(...item.rows.map(row=>{const el=document.createElement("li");el.textContent=row;return el;}));set("command",item.command);
+  const view=[["Same checkout","Same HEAD · same content","The expected checkout was independently pinned. No captured path or identity changes were detected."],["Changed content","Same HEAD · one changed path","The commit did not change, but the captured content did. Review the differing receipt."],["Different worktree","Root and branch mismatch","The alternate checkout fails identity preflight. Do not proceed by trusting its observed branch."]][index];
+  set("after-title",view[0]);set("after-meta",view[1]);set("receipt-explain",view[2]);get("receipt-visual").dataset.caseView=String(index);
+  if(window.gsap&&!matchMedia("(prefers-reduced-motion: reduce)").matches){gsap.fromTo(".receipt:last-child",{opacity:.4,x:6},{opacity:1,x:0,duration:.28,clearProps:"transform,opacity",overwrite:true});}
 }
 async function copyText(id){
   const text=get(id).textContent;
