@@ -255,12 +255,26 @@ class Scanner:
         components = parts(path)
         fd = os.dup(self.fd)
         try:
-            for name in components[:-1]:
+            for depth, name in enumerate(components[:-1]):
                 try:
-                    child = os.open(name, os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW, dir_fd=fd)
+                    ancestor = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 except FileNotFoundError:
                     require(tracked, "missing-untracked")
                     return None, None
+                # A normal directory-to-file working-tree replacement can
+                # conceal an indexed descendant. Treat the tracked descendant
+                # as absent, and keep the observed ancestor identity for the
+                # second pass. Never follow symlinks or accept special files.
+                if stat.S_ISREG(ancestor.st_mode):
+                    require(tracked and ancestor.st_nlink == 1, "unsupported-working-file")
+                    return None, ("blocked-by-file", depth, signature(ancestor))
+                require(stat.S_ISDIR(ancestor.st_mode), "unsupported-working-file")
+                child = os.open(name, os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW, dir_fd=fd)
+                try:
+                    require(signature(os.fstat(child)) == signature(ancestor), "directory-changed")
+                except BaseException:
+                    os.close(child)
+                    raise
                 os.close(fd)
                 fd = child
                 # Embedded checkout or worktree .git marker.
@@ -275,6 +289,13 @@ class Scanner:
             except FileNotFoundError:
                 require(tracked, "missing-untracked")
                 return None, None
+            # In a file-to-directory replacement, the indexed regular
+            # file is absent; Git's nonignored descendant paths are inventoried
+            # separately. The independent metadata walk still rejects unsafe
+            # directory contents, including nested .git markers.
+            if stat.S_ISDIR(before.st_mode):
+                require(tracked, "unsupported-working-file")
+                return None, ("replaced-by-directory", signature(before))
             require(stat.S_ISREG(before.st_mode) and before.st_nlink==1, "unsupported-working-file")
             require(before.st_size <= MAX_FILE, "file-size-limit")
             filefd = os.open(components[-1], os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK, dir_fd=fd)
@@ -323,7 +344,7 @@ class Scanner:
             physical_paths = set()
             for path, index in sorted(staged.items()):
                 working, mark = self.read_path(path, index is not None)
-                if mark is not None:
+                if working is not None and mark is not None:
                     # Distinct Git paths can resolve to the same inode on
                     # a case-insensitive/normalizing filesystem even when
                     # st_nlink == 1. Refuse the ambiguous receipt.

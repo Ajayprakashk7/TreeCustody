@@ -70,6 +70,15 @@ class AgentSession(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD").decode(), self.head)
         self.assert_private_receipts_cleaned()
 
+    def test_file_directory_transition_is_reviewable_not_incomplete(self):
+        p = self.run_recipe("sh", "-c", "rm source.txt && mkdir source.txt && printf 'child' > source.txt/part")
+        self.assertEqual(p.returncode, 1, p.stderr)
+        result = json.loads(p.stdout)
+        self.assertEqual(result["status"], "changed")
+        self.assertCountEqual([row["changes"] for row in result["path_changes"]], [["presence"], ["added"]])
+        self.assertEqual(self.git("rev-parse", "HEAD").decode(), self.head)
+        self.assert_private_receipts_cleaned()
+
     def test_wrong_worktree_blocks_before_work_command(self):
         other = self.base / "other"
         marker = self.base / "would-have-run"
