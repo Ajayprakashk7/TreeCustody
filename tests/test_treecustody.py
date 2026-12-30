@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import shutil
 import unittest
 from unittest.mock import patch
 from contextlib import redirect_stdout
@@ -70,6 +71,77 @@ class Cases(unittest.TestCase):
         (self.r / "a").unlink()
         self.capture(b)
         self.assertEqual(self.cli("compare", a, b)[0], 1)
+
+    def test_unstaged_file_to_directory_preserves_missing_and_new_paths(self):
+        before, after = self.base / "before.json", self.base / "after.json"
+        head = self.git("rev-parse", "HEAD").decode()
+        self.capture(before, "--expect-head", head, "--show-paths")
+        (self.r / "a").unlink()
+        (self.r / "a").mkdir()
+        (self.r / "a/child").write_text("new")
+        result = self.capture(after, "--expect-head", head, "--show-paths")
+        rows = {entry["path"]: entry for entry in result["entries"]}
+        self.assertIsNotNone(rows["a"]["index"])
+        self.assertIsNone(rows["a"]["working"])
+        self.assertIsNone(rows["a/child"]["index"])
+        self.assertEqual(rows["a/child"]["working"]["sha256"], hashlib.sha256(b"new").hexdigest())
+        code, diff, err = self.cli("compare", before, after)
+        self.assertEqual(code, 1, (diff, err))
+        changes = {entry["path_id"]: entry["changes"] for entry in diff["path_changes"]}
+        self.assertEqual(changes, {hashlib.sha256(b"a").hexdigest(): ["presence"],
+                                   hashlib.sha256(b"a/child").hexdigest(): ["added"]})
+
+    def test_unstaged_directory_to_file_preserves_missing_and_new_paths(self):
+        before, after = self.base / "before.json", self.base / "after.json"
+        (self.r / "dir").mkdir()
+        (self.r / "dir/b").write_text("old")
+        (self.r / "dir/c").write_text("also old")
+        self.git("add", "dir")
+        self.git("commit", "-qm", "add directory")
+        head = self.git("rev-parse", "HEAD").decode()
+        self.capture(before, "--expect-head", head, "--show-paths")
+        (self.r / "dir/b").unlink()
+        (self.r / "dir/c").unlink()
+        (self.r / "dir").rmdir()
+        (self.r / "dir").write_text("new")
+        result = self.capture(after, "--expect-head", head, "--show-paths")
+        rows = {entry["path"]: entry for entry in result["entries"]}
+        self.assertIsNotNone(rows["dir/b"]["index"])
+        self.assertIsNone(rows["dir/b"]["working"])
+        self.assertIsNone(rows["dir/c"]["working"])
+        self.assertEqual(rows["dir"]["working"]["sha256"], hashlib.sha256(b"new").hexdigest())
+        code, diff, err = self.cli("compare", before, after)
+        self.assertEqual(code, 1, (diff, err))
+        changes = {entry["path_id"]: entry["changes"] for entry in diff["path_changes"]}
+        self.assertEqual(changes, {hashlib.sha256(b"dir/b").hexdigest(): ["presence"],
+                                   hashlib.sha256(b"dir/c").hexdigest(): ["presence"],
+                                   hashlib.sha256(b"dir").hexdigest(): ["added"]})
+
+    def test_file_directory_transition_does_not_allow_embedded_repo_or_symlink(self):
+        (self.r / "a").unlink()
+        (self.r / "a").mkdir()
+        self.git("init", "-qb", "embedded", str(self.r / "a"))
+        self.assertEqual(self.snap()[0], 2)
+        # A symlink in place of a tracked file or tracked path's directory
+        # ancestor remains forbidden even if it points inside the checkout.
+        shutil.rmtree(self.r / "a")
+        (self.r / "target").mkdir()
+        (self.r / "a").symlink_to(self.r / "target", target_is_directory=True)
+        self.assertEqual(self.snap()[0], 2)
+        (self.r / "a").unlink()
+        (self.r / "dir").mkdir()
+        (self.r / "dir/old").write_text("old")
+        self.git("add", "dir")
+        self.git("commit", "-qm", "tracked directory")
+        (self.r / "dir/old").unlink()
+        (self.r / "dir").rmdir()
+        (self.r / "dir").symlink_to(self.r / "target", target_is_directory=True)
+        self.assertEqual(self.snap()[0], 2)
+        (self.r / "dir").unlink()
+        if hasattr(os, "mkfifo"):
+            # A FIFO ancestor is never interpreted as a benign missing path.
+            os.mkfifo(self.r / "dir")
+            self.assertEqual(self.snap()[0], 2)
 
     def test_worktree(self):
         other = self.base / "other"
